@@ -136,7 +136,38 @@ stateDiagram-v2
 
 ## 문제 해결
 
-### 1. 추격 중 사망한 적이 계속 이동하는 문제
+### 1. 원거리 적이 벽 뒤의 플레이어를 계속 공격하는 문제
+
+**문제**
+플레이어가 벽 뒤에 숨어도 원거리 적이 다가오지 않고 제자리에서 벽만 계속 공격했습니다.
+
+**원인**
+공격 여부를 시야각과 공격 범위로만 판단했습니다. 두 조건을 만족하면 사이에 벽이 있어도 공격 상태로 전환되었습니다.
+
+**해결**
+- 총구에서 플레이어까지 `Physics.Linecast`를 쏴 사이에 벽이 있는지 확인
+- 벽이 있으면 공격하지 않고 추격 상태로 전환
+- 벽에 막혔을 때는 추격 정지 거리를 공격 사거리(8)에서 1로 줄여, 사거리 안에서도 멈추지 않고 벽을 돌아 접근하도록 변경
+
+```csharp
+// RangeEnemy: 공격 범위 안이라도 벽이 있으면 추격
+if (IsWall())
+{
+    EnemyStateMachine.ChangeState(RangeChaseState);
+}
+else
+{
+    EnemyStateMachine.ChangeState(RangeAttackState);
+}
+
+// RangeChaseState: 벽이 있으면 더 가까이 접근
+_rangeEnemy.Agent.stoppingDistance = _rangeEnemy.IsWall() ? 1f : _rangeEnemy.AttackRange;
+```
+
+**결과**
+적이 벽을 공격하는 대신 NavMesh 경로를 따라 이동하고, 플레이어와의 사이에 벽이 없어지면 다시 공격합니다.
+
+### 2. 추격 중 사망한 적이 계속 이동하는 문제
 
 **문제**
 추격 중인 적이 죽으면 사망 애니메이션이 재생되는 동안에도 계속 이동했습니다.
@@ -161,23 +192,6 @@ public void ChangeState(IEnemyState newState)
 ```
 
 사망 상태로의 전환까지 막히지 않도록, `EnemyDeadState`로 바꾼 다음에 `_isDead`를 `true`로 설정하도록 순서도 변경했습니다.
-
-### 2. 플레이어가 장애물을 관통하거나 끊기는 문제
-
-**문제**
-이동 중 장애물에 부딪히면 관통하거나 움직임이 끊겼습니다.
-
-**원인**
-`Update()`에서 `transform.Translate()`로 위치를 직접 옮겨, 이동이 물리 충돌 처리와 맞지 않았습니다.
-
-**해결**
-이동을 `FixedUpdate()`로 옮기고 `Rigidbody.linearVelocity`를 사용하도록 변경했습니다. 대각선 입력이 빨라지지 않도록 방향 벡터의 크기도 1로 제한했습니다.
-
-```csharp
-Vector3 velocity = direction * _moveSpeed;
-velocity.y = _rigidbody.linearVelocity.y;
-_rigidbody.linearVelocity = velocity;
-```
 
 ### 3. 샷건 탄환이 부채꼴로 퍼지지 않는 문제
 
