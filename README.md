@@ -193,13 +193,37 @@ public void ChangeState(IEnemyState newState)
 
 사망 상태로의 전환까지 막히지 않도록, `EnemyDeadState`로 바꾼 다음에 `_isDead`를 `true`로 설정하도록 순서도 변경했습니다.
 
-### 3. 샷건 탄환이 부채꼴로 퍼지지 않는 문제
+### 3. 고립된 NavMesh에 적이 배치되는 문제
+
+**문제**
+적의 스폰 위치와 순찰 지점은 무작위로 정해집니다. 그런데 건물 내부처럼 NavMesh는 있지만 바깥과 연결되지 않은 곳이 선택되면, 적이 갇히거나 도달할 수 없는 지점으로 순찰하게 됩니다.
 
 **원인**
-탄환의 생성 위치만 흩어지고, 발사 방향은 모두 같았습니다.
+`NavMesh.SamplePosition`은 주변에 NavMesh가 있는지만 확인하고, 그곳까지 실제로 이동할 수 있는지는 알려주지 않습니다.
 
 **해결**
-같은 위치에서 생성하되 탄환마다 Y축 회전값을 무작위로 적용해, 총구에서 부채꼴로 퍼지도록 변경했습니다.
+- `SamplePosition`으로 무작위 위치 근처의 NavMesh 지점 탐색
+- `CalculatePath`로 경로를 계산해 `PathComplete`인 지점만 사용
+- 스폰은 맵의 기준점에서, 순찰 지점은 적의 현재 위치에서 연결 여부 확인
+- 조건에 맞지 않으면 다른 위치로 다시 시도하되, 무한 반복을 막기 위해 최대 30회로 제한
+
+```csharp
+if (NavMesh.SamplePosition(randomPosition, out hit, 2f, NavMesh.AllAreas))
+{
+    if (NavMesh.CalculatePath(_referencePoint.position, hit.position, NavMesh.AllAreas, path))
+    {
+        // 기준점에서 끝까지 이동할 수 있는 위치에만 스폰
+        if (path.status == NavMeshPathStatus.PathComplete)
+        {
+            Instantiate(_enemyPrefab, hit.position, Quaternion.identity);
+            break;
+        }
+    }
+}
+```
+
+**결과**
+스폰된 적은 기준점과 연결된 영역에만 배치되고, 무작위로 정한 순찰 지점도 적이 도달할 수 있는 곳으로 제한됩니다.
 
 ## 개선할 점
 
